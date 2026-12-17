@@ -209,6 +209,15 @@ af_config_dir() {
   printf '%s' "$cd_cfg"
 }
 
+# This profile's key: a SHA-256 of its config folder's full path (symlinks resolved). The one
+# scheme everything per profile is keyed by: the profile id below and, from 0.4.2, the sign-in
+# state and backup, so one profile can never restore another's sign-in. Never sent anywhere.
+af_profile_key() {
+  pk_cfg=$(af_config_dir) || return 1
+  pk_abs=$(cd -- "$pk_cfg" 2>/dev/null && pwd -P) || pk_abs=$pk_cfg
+  printf '%s' "$pk_abs" | af_sha256
+}
+
 # This profile's id, for X-Afreeway-Profile: 32 random lowercase hex characters, made
 # once per Claude Code config folder, so the CLI and each T3 Code profile (its own
 # CLAUDE_CONFIG_DIR) on one machine keep their own afreeway connection. Kept in the state folder
@@ -216,11 +225,9 @@ af_config_dir() {
 # nothing about the path, the account or a token is sent. Fails, printing nothing, when it can
 # be neither read nor made.
 af_profile_id() {
-  pf_cfg=$(af_config_dir) || return 1
-  pf_abs=$(cd -- "$pf_cfg" 2>/dev/null && pwd -P) || pf_abs=$pf_cfg
   pf_dir=$(af_state_dir)
   [ -n "$pf_dir" ] || return 1
-  pf_key=$(printf '%s' "$pf_abs" | af_sha256) || return 1
+  pf_key=$(af_profile_key) || return 1
   pf_file=$pf_dir/profiles/$pf_key
   if [ ! -f "$pf_file" ]; then
     (umask 077 && mkdir -p -- "$pf_dir/profiles") 2>/dev/null || return 1
@@ -366,3 +373,38 @@ af_surface() {
 af_json_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
+
+# --- sign-in state (0.4.2) -----------------------------------------------------------------------------
+# The plugin's connector, as Claude Code names it.
+AF_SERVER=plugin:afreeway:afreeway
+
+# The file that records whether this profile is signed in: <state dir>/signin/<profile key>.state.
+# One per profile (config folder), so a signed-out profile never reads as another's. Fails when
+# there is no state folder or key.
+af_signin_state_file() {
+  ss_dir=$(af_state_dir)
+  [ -n "$ss_dir" ] || return 1
+  ss_key=$(af_profile_key) || return 1
+  printf '%s' "$ss_dir/signin/$ss_key.state"
+}
+
+# Asks Claude Code whether this profile is signed in to the afreeway connector. Prints signed-in,
+# signed-out or unknown, and records the first two in this profile's state file (shared with
+# signin-watch.sh). It is Claude Code's own answer: this never reads its credentials store, so it
+# never sees a token. The helper answers {} to this probe (AFREEWAY_STATUS_PROBE) and logs nothing.
+af_signin_check() {
+  if ! command -v claude >/dev/null 2>&1; then printf 'unknown'; return 0; fi
+  sc_out=$(cd "${HOME:-/}" && AFREEWAY_STATUS_PROBE=1 claude mcp get "$AF_SERVER" 2>&1)
+  case $sc_out in
+    *"Needs authentication"*) sc_cur=signed-out ;;
+    *Connected*) sc_cur=signed-in ;;
+    *) sc_cur=unknown ;;
+  esac
+  if [ "$sc_cur" != unknown ] && sc_file=$(af_signin_state_file); then
+    (umask 077 && mkdir -p -- "${sc_file%/*}" && printf '%s\n' "$sc_cur" >"$sc_file") 2>/dev/null
+  fi
+  printf '%s' "$sc_cur"
+}
+
+# The one line a session is told when this profile is signed out. Fixed text, no ids.
+AF_SIGNED_OUT_LINE="afreeway: this profile is signed out of AgentFreeway, so this session is not on the freeway and cannot be woken. Say 'authenticate afreeway' here, or run /mcp, pick afreeway, Authenticate; approve in the browser. Open sessions then need /mcp, reconnect."

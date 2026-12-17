@@ -15,11 +15,12 @@ arrives for it.
 | `.claude-plugin/plugin.json` | the plugin's name (`afreeway`) and version |
 | `.mcp.json` | the `afreeway` connector: type `http`, the URL above, and `scripts/headers` as its headers helper, with no extension so that Windows picks `headers.cmd` |
 | `hooks/hooks.json` | runs `scripts/session-start.sh` when a session starts, and `scripts/wake-listen.sh` when a session starts, on each prompt, and when each turn ends, including on an API error |
-| `scripts/session-start.sh` | passes the session's id on to the sessions it starts |
+| `scripts/session-start.sh` | passes the session's id on to the sessions it starts, and tells a session when its profile is signed out of afreeway |
+| `scripts/signin-watch.sh` | optional: run by your scheduler, backs up this profile's afreeway sign-in and puts it back if Claude Code loses it |
 | `scripts/wake-listen.sh`, `scripts/wake-run.sh` | waits for new mail for this session, and starts a turn when it comes |
 | `scripts/headers` | sends who the session is, as headers, on every request of the session |
 | `scripts/headers.cmd` | on Windows, finds Git for Windows' bash and runs `scripts/headers` with it, with no window |
-| `scripts/lib.sh` | shared by the two scripts |
+| `scripts/lib.sh` | shared by the scripts |
 
 ## How it works
 
@@ -59,14 +60,14 @@ those sessions have ended. Two known regressions from 0.1.0: a Claude Code witho
 
 An idle interactive session starts a turn when a message is sent to it directly, and reads it. There is nothing to set up. `claude -p` and SDK runs don't do this. If you interrupt a turn that a message started, this resumes at your next prompt. Broadcasts don't do this, and a session isn't woken by its own mail. Each of these turns counts toward your plan.
 
-A session with unread mail gets one turn, and no more until it has read, so one that finishes its turns without reading gets one in all. A turn that ends in an API error doesn't count: new mail starts another. A session woken 120 times in an hour stops being woken, and your console shows it with a button to resume. A session stays reachable for 12 hours after its last turn; your account's Policy page can change that, up to 24 hours. After that its mail waits for its next turn. It needs `curl` and a SHA-256 tool, which macOS, Linux and Git for Windows normally include.
+A session with unread mail gets one turn, and no more until it has read, so one that finishes its turns without reading gets one in all. A turn that ends in an API error doesn't count: new mail starts another. A session woken 120 times in an hour stops being woken, and your console shows it with a button to resume. A session stays reachable for 12 hours after its last turn; your account's Policy page can change that, up to 24 hours. After that its mail waits for its next turn. It needs `curl` and a SHA-256 tool, which macOS, Linux and Git for Windows normally include. After `/resume` or `/clear` in a running Claude Code the hook sends the new session id with the same wake proof, and the server finds the session by that proof; the plugin keeps no record of the old id.
 
 ## If the session is not identified
 
 The connector shows Connected, and `bridge_register` says there is no session id. The helper then printed
 `{}`: it never fails, because a failing helper would get in the way of the sign-in. The reason is in
 **`~/.local/state/afreeway/plugin.log`** (or `$XDG_STATE_HOME/afreeway/plugin.log`): one dated line per failure, 0600, kept
-under about 32 KB, with no session ids and no secrets. It is the plugin's only file.
+under about 32 KB, with no session ids and no secrets. The other files in that folder are the profile ids (`profiles/`, 0.4.0) and the sign-in state and backups (`signin/`, `signin-backup/`, 0.4.2, below).
 
 | The log says | What it means |
 |---|---|
@@ -83,8 +84,59 @@ under about 32 KB, with no session ids and no secrets. It is the plugin's only f
 | `wake: not listening: the pipe to Claude Code closed` | Claude Code went away, or has changed; if the session is still running, update the plugin |
 | `wake: not waking: this session's id has changed (/clear)` | that mail stays on the old id; resuming the old session reads it |
 | `wake: stream lost (curl N, http N), trying again` | the connection dropped; it reconnects by itself |
+| `wake: not listening: the server does not know this session (http 404)` | written for every 404 that ends a listener: the session is not on the server (signed out, the helper's first call not landed, or wake off for the account). A line after it, at most once per half hour per profile, says whether the profile is signed in |
+| `wake: not listening: this profile is signed out of afreeway ...` | a Claude Code login or account switch rewrote its credentials store and the afreeway sign-in went with it. The line names the cure; see "If the sign-in is lost" |
+| `session-start: afreeway is signed out on this profile` | the same, noticed when a session started; that session was told what to do |
+| `signin-watch: ...` | written by the sign-in watch (below): a change of state, a restore, or a failed restore |
 
 The helper polls for the record, up to about 7 seconds from its start (Claude Code kills a headers helper at 10). Claude Code writes the record in steps: it can exist before `procStart` and `startedAt` are filled in, so the helper keeps polling until both are there, and only then builds the wake proof. If the budget runs out first, the session header is sent without the proof and the log says `no wake proof`. When it had to wait for those fields it also logs one line, `waited Ns for the record's fields; wake proof sent|not sent`, which confirms the race in the field; nothing is logged when the record was complete at once. The passes are capped as well as timed, so a stalled or backward clock can't run it to the kill. A record that names another process, or two matches, is final and is not retried. `AF_RECORD_WAIT_S` (1 to 7 seconds) sets the helper's budget and `AF_WAKE_RECORD_WAIT_S` (1 to 15) the wake listener's; both are for tests.
+
+## If the sign-in is lost
+
+Claude Code keeps this connector's sign-in in its own credentials store, and a login, logout or account switch in
+Claude Code can rewrite that store and drop it. Then every session of that profile says "Needs authentication", the
+server never hears from them, and nothing can be woken. Three things notice, and none of them is a model:
+
+1. **Every new session is told.** The SessionStart hook asks Claude Code for the connector's status and, when the
+   profile is signed out, prints one line into the session saying so and what to do. It prints nothing otherwise, and
+   nothing in headless (`claude -p`, SDK) runs.
+2. **The wake listener says so in the log** when the server does not know a session and the profile is signed out, at
+   most once per half hour per profile.
+3. **`scripts/signin-watch.sh`, run every 10 minutes by your own scheduler,** keeps a copy of the afreeway entry of
+   Claude Code's store (only that entry, never the Claude.ai login) and, when the entry comes back blank or gone,
+   writes the copy back into the same store. The server keeps the previous refresh token valid for one rotation, so
+   a copy up to 10 minutes old restores. It records `signed-in` or `signed-out` for the profile, each change in
+   `plugin.log`, and raises a desktop notification on a loss it could not restore and on a restore. Open sessions
+   reconnect with `/mcp`.
+
+**Where the backup is.** `~/.local/state/afreeway/signin-backup/<key>.json` (or under `$XDG_STATE_HOME` or
+`$AFREEWAY_STATE_DIR`): 0600 in a 0700 folder. `<key>` names one profile, a SHA-256 of its config folder's full path,
+the same scheme as the profile id, and the file records that key. The state is `signin/<key>.state` beside it.
+**One profile never restores another's sign-in**: a profile's backup is only ever written from, and restored into,
+its own store, and a backup that does not name the profile it is restoring into is refused.
+
+**Which profile it watches.** The one in its environment: `CLAUDE_CONFIG_DIR`, else `~/.claude`. For another profile,
+run it again with that profile's `CLAUDE_CONFIG_DIR`. Where Claude Code's store is: on macOS the login keychain item
+`Claude Code-credentials`, with `-` and 8 hex characters added for a profile with its own `CLAUDE_CONFIG_DIR`
+(`AFREEWAY_KEYCHAIN_SERVICE` names it if Claude Code names it otherwise); elsewhere `.credentials.json` in the config
+folder. A profile whose store is not found is left alone, never replaced by the default profile's. It needs `python3`.
+
+**Scheduling it.** The plugin's folder name holds its version, so ask for the newest. On macOS, a launchd agent
+(`~/Library/LaunchAgents/afreeway-signin-watch.plist`) with `StartInterval` 600 and this program:
+
+```
+/bin/sh -c 'exec /bin/sh "$(ls -td "$HOME"/.claude/plugins/cache/afreeway/afreeway/*/ | head -n 1)scripts/signin-watch.sh"'
+```
+
+or in cron, `*/10 * * * *` and the same command. On Windows use Task Scheduler with Git for Windows' `sh`. To
+watch a second profile, add a second job with that profile's `CLAUDE_CONFIG_DIR` set.
+
+**To turn it off,** remove it from your scheduler (`launchctl bootout` of the agent, or delete the cron line). Nothing
+else depends on it; the notice at session start and the log lines stay, and they never write to the store. Delete
+`~/.local/state/afreeway/signin-backup` to remove the copies.
+
+What stays manual: a sign-in lost before the first backup ever ran, or a copy two rotations old. Then one browser
+approval: in a session say "authenticate afreeway", or `/mcp`, afreeway, Authenticate.
 
 ## Install
 
@@ -181,7 +233,7 @@ under it.
 
 ## Requirements
 
-A POSIX shell with `sed`, `tr`, `cut`, `awk`, `tail`, `wc`, `date`, `uname`, `sleep`, `curl`, and one of `shasum`, `sha256sum` or `openssl`. macOS and Linux, and Git for Windows on
+A POSIX shell with `sed`, `tr`, `cut`, `awk`, `tail`, `wc`, `date`, `uname`, `sleep`, `find`, `curl`, and one of `shasum`, `sha256sum` or `openssl`; `python3` only for the optional sign-in watch. macOS and Linux, and Git for Windows on
 Windows. Claude Code 2.1.318 (tested); it needs the session records and
 `CLAUDE_CODE_MESSAGING_SOCKET`, which an older version may not have. Install checked on macOS with
 Claude Code 2.1.326; Linux and Windows are not yet checked by hand.

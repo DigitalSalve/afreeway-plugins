@@ -29,6 +29,10 @@ fail() {
   exit 0
 }
 
+# 0.4.2: a status probe (`claude mcp get`, run by the sign-in check) is not a session. It gets the empty
+# headers and no log line, so probes do not fill the log.
+if [ -n "${AFREEWAY_STATUS_PROBE:-}" ]; then printf '{}'; exit 0; fi
+
 command -v awk >/dev/null 2>&1 || fail "awk is not on PATH: it is needed to read Claude Code's session record"
 
 socket=${CLAUDE_CODE_MESSAGING_SOCKET:-}

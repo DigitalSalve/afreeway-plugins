@@ -220,7 +220,24 @@ while :; do
   # A 404 ends it, but for a short while after SessionStart, when this can beat the helper's first
   # signed-in call to the server. It backs off below, so this is a handful of tries.
   if [ "$code" = 404 ]; then
-    if [ "$event" != SessionStart ] || [ "$started" -eq 0 ] || [ $(($(clock) - started)) -ge 30 ]; then exit 0; fi
+    if [ "$event" != SessionStart ] || [ "$started" -eq 0 ] || [ $(($(clock) - started)) -ge 30 ]; then
+      # 0.4.2: never silent. Every 404 that ends a listener says so. Only the sign-in check below is
+      # throttled (it runs claude), at most once per half hour per profile: a session the server
+      # does not know is most often a profile that is signed out (a Claude login rewrote the
+      # credentials store). Claude Code's own answer; no token is read.
+      af_log "wake: not listening: the server does not know this session (http 404)"
+      d=$(af_state_dir)
+      pk=$(af_profile_key)
+      stamp=${d:+${pk:+$d/signin/wake-404-$pk.stamp}}
+      if [ -n "$stamp" ] && [ -z "$(find "$stamp" -mmin -30 2>/dev/null)" ]; then
+        (mkdir -p -- "${stamp%/*}" && : >"$stamp") 2>/dev/null
+        case $(af_signin_check) in
+          signed-out) af_log "wake: not listening: this profile is signed out of afreeway (the server does not know this session); in a session say 'authenticate afreeway', or /mcp, afreeway, Authenticate" ;;
+          signed-in) af_log "wake: not listening: the server does not know this session although the profile is signed in; the helper's first call may not have landed, or wake is off for this account" ;;
+        esac
+      fi
+      exit 0
+    fi
     [ "$delay" -gt 4 ] && delay=4
   fi
 

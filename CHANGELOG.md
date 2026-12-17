@@ -3,6 +3,17 @@
 Versions of the `afreeway` plugin. Releases from 0.3.1 on are tags `afreeway--v<version>` in this
 repository (Claude Code's own `{name}--v{version}` form). Earlier versions were not published here.
 
+## 0.4.2 (2026-12-17)
+
+0.4.1 was a build from an earlier private marketplace. This version replaces it. If you installed afreeway from that marketplace, switch to this one: `claude plugin marketplace remove afreeway`, then `claude plugin marketplace add DigitalSalve/afreeway-plugins` and `claude plugin install afreeway@afreeway`. Your sign-in stays: Claude Code keeps it under the connector's name, which does not change.
+
+- **Notices a lost sign-in.** A Claude Code login, logout or account switch can wipe the afreeway sign-in, and then every session says "Needs authentication" and nothing can be woken. Now a new session on a signed-out profile is told so in one line, with what to do, and the plugin log says so. A repeated "the server does not know this session" check also tells you whether the profile is signed out.
+- **Restores it from a backup.** The new `scripts/signin-watch.sh`, run every 10 minutes by your own scheduler, keeps a copy of just the afreeway sign-in (never your Claude.ai login) and puts it back when Claude Code loses it. It is optional: without it nothing changes except the notice. Turn it off by removing it from your scheduler. See the README, "If the sign-in is lost".
+- **Each profile keeps its own backup.** The backup, the sign-in state and every check are kept per Claude Code profile (per config folder, the same way the 0.4.0 profile id is), so one profile can never restore another's sign-in.
+- **A "the server does not know this session" answer is always logged.** Before, some left no trace, so a session that could not be woken said nothing.
+- **Waking after `/resume` or `/clear`** needs no change in the plugin: the server now finds the session by the wake proof the plugin already sends. The old private build had its own fix for this, a file of session ids on your disk. It does not break the server's fix, but it is not needed, and it would keep session ids on disk, so it was left out.
+- **One part of the old build did clash and was reworked.** It kept a single sign-in state and backup for the whole machine. With a separate connection per profile (0.4.0), that could restore one profile's sign-in into another. They are now kept per profile, and a backup is refused unless it names the profile it is restoring into.
+
 ## 0.4.0 (2026-12-17)
 
 - Each Claude Code profile on one machine keeps its own afreeway connection. The regular CLI and T3
