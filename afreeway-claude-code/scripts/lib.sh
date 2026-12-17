@@ -22,18 +22,25 @@ af_inherited() {
   fi
 }
 
+# The plugin's state folder: AFREEWAY_STATE_DIR, else $XDG_STATE_HOME/afreeway, else
+# ~/.local/state/afreeway. Prints nothing when there is none. Shared by every profile.
+af_state_dir() {
+  sd=${AFREEWAY_STATE_DIR:-}
+  if [ -z "$sd" ]; then
+    sd_base=${XDG_STATE_HOME:-}
+    case $sd_base in
+      /*) ;;
+      *) sd_base=${HOME:+$HOME/.local/state} ;;
+    esac
+    sd=${sd_base:+$sd_base/afreeway}
+  fi
+  printf '%s' "$sd"
+}
+
 # Appends one line to plugin.log: 0600, cut short past 32 KB. It says why something
 # failed, and never holds a session id. Writes to stderr if there is nowhere to put it.
 af_log() {
-  dir=${AFREEWAY_STATE_DIR:-}
-  if [ -z "$dir" ]; then
-    base=${XDG_STATE_HOME:-}
-    case $base in
-      /*) ;;
-      *) base=${HOME:+$HOME/.local/state} ;;
-    esac
-    dir=${base:+$base/afreeway}
-  fi
+  dir=$(af_state_dir)
   if [ -z "$dir" ] || ! (umask 077 && mkdir -p -- "$dir") 2>/dev/null || [ -L "$dir/plugin.log" ]; then
     printf 'afreeway plugin: %s\n' "$1" >&2
     return 0
@@ -186,20 +193,71 @@ length(t) + length($0) > 65536 { big = 1; t = ""; next }
 END { done() }
 '
 
+# This profile's Claude Code config folder: CLAUDE_CONFIG_DIR, else ~/.claude. Fails when there is none.
+af_config_dir() {
+  if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+    cd_cfg=$CLAUDE_CONFIG_DIR
+    case $cd_cfg in
+      /* | [A-Za-z]:*) ;;
+      *) cd_cfg=./$cd_cfg ;;
+    esac
+  elif [ -n "${HOME:-}" ]; then
+    cd_cfg=$HOME/.claude
+  else
+    return 1
+  fi
+  printf '%s' "$cd_cfg"
+}
+
+# This profile's id, for X-Afreeway-Profile: 32 random lowercase hex characters, made
+# once per Claude Code config folder, so the CLI and each T3 Code profile (its own
+# CLAUDE_CONFIG_DIR) on one machine keep their own afreeway connection. Kept in the state folder
+# under a hash of the config folder's full path; nothing in the config folder is written, and
+# nothing about the path, the account or a token is sent. Fails, printing nothing, when it can
+# be neither read nor made.
+af_profile_id() {
+  pf_cfg=$(af_config_dir) || return 1
+  pf_abs=$(cd -- "$pf_cfg" 2>/dev/null && pwd -P) || pf_abs=$pf_cfg
+  pf_dir=$(af_state_dir)
+  [ -n "$pf_dir" ] || return 1
+  pf_key=$(printf '%s' "$pf_abs" | af_sha256) || return 1
+  pf_file=$pf_dir/profiles/$pf_key
+  if [ ! -f "$pf_file" ]; then
+    (umask 077 && mkdir -p -- "$pf_dir/profiles") 2>/dev/null || return 1
+    pf_new=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n\r')
+    af_valid_profile "$pf_new" || return 1
+    pf_tmp=$pf_file.$$
+    if ! (umask 077 && printf '%s\n' "$pf_new" >"$pf_tmp") 2>/dev/null; then
+      rm -f -- "$pf_tmp"
+      return 1
+    fi
+    # ln refuses an existing name: of two sessions making it at once, the first one's id stays.
+    # Where hard links fail (some Windows file systems), mv, unless another session got there first.
+    if ! ln -- "$pf_tmp" "$pf_file" 2>/dev/null && [ ! -f "$pf_file" ]; then
+      mv -f -- "$pf_tmp" "$pf_file" 2>/dev/null
+    fi
+    rm -f -- "$pf_tmp"
+  fi
+  [ -L "$pf_file" ] && return 1
+  [ -f "$pf_file" ] || return 1
+  pf_id=''
+  IFS= read -r pf_id 2>/dev/null <"$pf_file"
+  pf_id=$(printf '%s' "$pf_id" | tr -d '\r')
+  af_valid_profile "$pf_id" || return 1
+  printf '%s' "$pf_id"
+}
+
+af_valid_profile() {
+  case $1 in
+    '' | *[!0-9a-f]*) return 1 ;;
+  esac
+  [ "${#1}" -eq 32 ]
+}
+
 # Runs that over the records in CLAUDE_CONFIG_DIR, else ~/.claude, for the value in $1.
 # Only <pid>.json; the .key files beside them are never opened. We never write there.
 af_record_lines() {
-  if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
-    cfg=$CLAUDE_CONFIG_DIR
-    case $cfg in
-      /* | [A-Za-z]:*) ;;
-      *) cfg=./$cfg ;;
-    esac
-  elif [ -n "${HOME:-}" ]; then
-    cfg=$HOME/.claude
-  else
-    return 0
-  fi
+  cfg=$(af_config_dir) || return 0
   sock=$1
   set -- "$cfg"/sessions/[0-9]*.json
   [ -f "$1" ] || return 0

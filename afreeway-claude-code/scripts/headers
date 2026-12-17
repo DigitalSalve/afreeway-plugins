@@ -10,6 +10,8 @@
 #   X-Afreeway-Project         the project folder's name, not its path
 #   X-Afreeway-Wake-Proof      a hash of fields of that record, which the wake hook also
 #                              presents (lib.sh af_wake_proof). Never logged
+#   X-Afreeway-Profile         this Claude Code profile's random id (lib.sh af_profile_id), so
+#                              each profile on one machine keeps its own connection. Never logged
 # Prints {} when no session can be found, and says why in plugin.log. Always exits 0
 # with valid JSON: a failing helper would hurt the sign-in.
 umask 077
@@ -124,6 +126,11 @@ if [ "$rec_id" = "$parent" ]; then
 fi
 
 out='{"X-Afreeway-Session":"'$rec_id'"'
+if profile=$(af_profile_id); then
+  out=$out',"X-Afreeway-Profile":"'$profile'"'
+else
+  af_log "headers: no profile id: the state folder could not be written or read; this profile may end another profile's connection when it signs in"
+fi
 [ -n "$parent" ] && out=$out',"X-Afreeway-Parent-Session":"'$parent'"'
 label=$(af_session_label "$rec_folder")
 [ -n "$label" ] && out=$out',"X-Afreeway-Label":"'$(af_json_escape "$label")'"'

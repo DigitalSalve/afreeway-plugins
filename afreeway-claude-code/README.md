@@ -139,6 +139,14 @@ sessions.
 - `X-Afreeway-Wake-Proof` is a one-way hash of fields of Claude Code's record for the session
   (its start times and messaging socket path). The wake listener presents the same hash, so only
   this session's own listener can be woken for its mail. It is never logged.
+- `X-Afreeway-Profile` is a random id for this Claude Code profile: one per config folder
+  (`CLAUDE_CONFIG_DIR`, else `~/.claude`), made the first time and kept in the plugin's state folder
+  (`AFREEWAY_STATE_DIR`, else `~/.local/state/afreeway`) under `profiles/`, in a file named by a hash
+  of the config folder's path. It is not made from the path, your account or a token. With it, the
+  regular CLI and each T3 Code profile on one machine keep their own afreeway connection: signing in
+  from one profile no longer disconnects the others, and signing in again from the same profile
+  replaces only that profile's earlier connection. Deleting the file gives the profile a new id at
+  its next session; its old connection then stays until you disconnect it on Connected apps.
 - If no session can be found, no session header is sent. See "If the session is not identified".
 
 ## Child sessions and Task subagents

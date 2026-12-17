@@ -3,6 +3,15 @@
 Versions of the `afreeway` plugin. Releases from 0.3.1 on are tags `afreeway--v<version>` in this
 repository (Claude Code's own `{name}--v{version}` form). Earlier versions were not published here.
 
+## 0.4.0 (2026-12-17)
+
+- Each Claude Code profile on one machine keeps its own afreeway connection. The regular CLI and T3
+  Code profiles (each with its own `CLAUDE_CONFIG_DIR`) used to share one connection slot, so
+  approving afreeway in one profile disconnected the others ("Needs authentication"). The plugin
+  now sends `X-Afreeway-Profile`, a random id made once per config folder and kept in the plugin's
+  state folder under `profiles/`. It needs the server change of the same name; an older server
+  ignores the header.
+
 ## 0.3.3 (2026-11-20)
 
 - Fixes a new session sometimes starting without its wake proof. Claude Code writes a session's
