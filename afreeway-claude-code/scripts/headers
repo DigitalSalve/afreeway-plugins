@@ -12,6 +12,10 @@
 #                              presents (lib.sh af_wake_proof). Never logged
 #   X-Afreeway-Profile         this Claude Code profile's random id (lib.sh af_profile_id), so
 #                              each profile on one machine keeps its own connection. Never logged
+#   X-Afreeway-Claude-Account  which Claude account this profile is signed in to: the account id
+#                              (a UUID) from Claude Code's .claude.json (lib.sh af_claude_account), a
+#                              label only, never the email or any other field. Read on every call;
+#                              left out when it can't be read. Never logged
 # Prints {} when no session can be found, and says why in plugin.log. Always exits 0
 # with valid JSON: a failing helper would hurt the sign-in.
 umask 077
@@ -135,6 +139,9 @@ if profile=$(af_profile_id); then
 else
   af_log "headers: no profile id: the state folder could not be written or read; this profile may end another profile's connection when it signs in"
 fi
+# 0.5.0: a label for the owner's console only. Missing is fine: nothing else depends on it, and the
+# value is never logged.
+account=$(af_claude_account) && out=$out',"X-Afreeway-Claude-Account":"'$account'"'
 [ -n "$parent" ] && out=$out',"X-Afreeway-Parent-Session":"'$parent'"'
 label=$(af_session_label "$rec_folder")
 [ -n "$label" ] && out=$out',"X-Afreeway-Label":"'$(af_json_escape "$label")'"'

@@ -172,6 +172,61 @@ asks you to name this machine (or pick it) and the agent the sign-in is for. Tha
 this machine's root. Claude Code keeps the sign-in, so you do not sign in again for later
 sessions.
 
+## Several profiles on one computer
+
+You can run Claude Code with more than one profile on the same computer: the regular one (`~/.claude`)
+and others, each with its own config folder (`CLAUDE_CONFIG_DIR`), as T3 Code does. Each profile has
+its own afreeway connection, and they don't sign each other out.
+
+**Which profile is which is automatic.** You never pick a profile in afreeway. Each config folder gets
+its own profile id the first time the plugin runs there, and every request from that folder carries it.
+Start Claude Code with a folder, and you are using that folder's profile.
+
+**Two profiles can share one Claude account.** That's fine: each still has its own connection. The
+Claude account is only shown to you, to help you tell connections apart.
+
+### Find and disconnect one profile's connection
+
+Open the afreeway console, then Settings, then **See connected apps**. Your Claude Code connections are
+grouped by Claude account. Each group is headed "Claude account" and the first 8 characters of the
+account's id, and each row shows:
+
+- **Profile** and the first 8 characters of that profile's id, so two profiles on one computer never
+  look alike;
+- the computer it is on, and when it was last used;
+- **Not used yet** for a connection that was approved but has not made a request yet.
+
+To find one profile's row, use afreeway once from that profile (any request will do). Its row then shows
+it was last used just now. **Disconnect** on a row ends that one connection only. The other profiles
+stay connected. That profile signs in again the next time you run `/mcp` and choose Authenticate.
+
+Connections from an older plugin, which doesn't send the account, sit under **Claude account not known
+yet** until the profile updates to 0.5.0 and makes a request.
+
+### If you sign in to Claude Code with another account
+
+If you sign in to a different Claude account in one profile's folder, afreeway moves that profile's
+connection to the new account's group at its next request, and records that the account changed. The
+connection itself stays: you don't sign in to afreeway again.
+
+### If you delete the profile id file
+
+The plugin keeps each profile's id in its state folder under `profiles/`. If you delete that file, the
+profile gets a new id at its next session. Its next afreeway sign-in then adds a new connection, and
+the old one stays on Connected apps until you disconnect it. Look for the old one by its **Profile**
+tag: it is the one that stops being used. Nothing else is lost: your agents and their messages are kept.
+
+### Upgrading
+
+- **From 0.4.x:** update the plugin (see "Updates"). No profile needs to sign in again: the account is
+  only a label added to the connection you already have, and it appears at the profile's next request.
+- **From the old private marketplace:** remove it and add this one: `claude plugin marketplace remove
+  afreeway`, then `claude plugin marketplace add DigitalSalve/afreeway-plugins` and
+  `claude plugin install afreeway@afreeway`. Your sign-in stays, because Claude Code keeps it under the
+  connector's name, which doesn't change. Do this in each profile you use.
+- **Going back to an older plugin** is safe: it just stops sending the account, and nothing else
+  changes.
+
 ## What each session becomes
 
 - Every request a session makes carries `X-Afreeway-Session`, its own Claude Code session id.
@@ -198,7 +253,17 @@ sessions.
   regular CLI and each T3 Code profile on one machine keep their own afreeway connection: signing in
   from one profile no longer disconnects the others, and signing in again from the same profile
   replaces only that profile's earlier connection. Deleting the file gives the profile a new id at
-  its next session; its old connection then stays until you disconnect it on Connected apps.
+  its next session; its old connection then stays until you disconnect it on Connected apps (see
+  "Several profiles on one computer").
+- `X-Afreeway-Claude-Account` (from 0.5.0) says which Claude account this profile is signed in to,
+  so Connected apps can group your connections by account. It is the account's id only, a code like
+  `1a2b3c4d-...`, read from Claude Code's own settings file (`.claude.json` in the config folder when
+  `CLAUDE_CONFIG_DIR` is set, else `~/.claude.json`). Your email, your name and everything else in
+  that file are never read into the request or sent. It is read again on every request, so if you sign
+  in to Claude Code with another account, the next request says so. It is only a label: your
+  connection is still found by the profile id, never by the account. If the file can't be read, or
+  has no account (signed out), the header is simply left out and nothing else changes. It is never
+  logged.
 - If no session can be found, no session header is sent. See "If the session is not identified".
 
 ## Child sessions and Task subagents

@@ -3,6 +3,21 @@
 Versions of the `afreeway` plugin. Releases from 0.3.1 on are tags `afreeway--v<version>` in this
 repository (Claude Code's own `{name}--v{version}` form). Earlier versions were not published here.
 
+## 0.5.0 (2026-12-17)
+
+- **Shows which Claude account each connection is.** The plugin now also sends
+  `X-Afreeway-Claude-Account`: the id of the Claude account the profile is signed in to, read from
+  Claude Code's own settings file. Connected apps then groups your Claude Code connections by account,
+  with a short profile tag on each, so you can tell your profiles apart and disconnect just one. Only the
+  account's id is sent, never your email, name or anything else in that file, and it is never logged.
+- It is read on every request, so signing in to Claude Code with another account shows up at the next
+  request. It is a label only: each profile keeps its own connection, found by its profile id as before.
+  Two profiles signed in to the same Claude account stay connected side by side.
+- No profile needs to sign in again. If the account can't be read (signed out, or the file is missing or
+  damaged), the header is left out and everything else works as before.
+- README: a new section, "Several profiles on one computer": how profiles are chosen, how to find and
+  disconnect one profile's connection, what deleting a profile id file does, and how to upgrade.
+
 ## 0.4.2 (2026-12-17)
 
 0.4.1 was a build from an earlier private marketplace. This version replaces it. If you installed afreeway from that marketplace, switch to this one: `claude plugin marketplace remove afreeway`, then `claude plugin marketplace add DigitalSalve/afreeway-plugins` and `claude plugin install afreeway@afreeway`. Your sign-in stays: Claude Code keeps it under the connector's name, which does not change.

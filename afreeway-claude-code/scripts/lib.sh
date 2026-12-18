@@ -261,6 +261,137 @@ af_valid_profile() {
   [ "${#1}" -eq 32 ]
 }
 
+# 0.5.0: which Claude account this profile is signed in to, for X-Afreeway-Claude-Account: the
+# oauthAccount.accountUuid field of Claude Code's own settings file, <config folder>/.claude.json when
+# CLAUDE_CONFIG_DIR is set, else ~/.claude.json. Read only, on every call, so a sign-in to another account
+# shows at the next call. It is a label on the connection that afreeway shows its owner, never what the
+# connection is found by (that is the profile id). Only that one field is read: never the email or any
+# other field. Claude Code writes the file indented by two spaces, and it can be large, so the scan picks
+# out the top-level "oauthAccount" object by its indent first (a JSON string can't span lines, so a line
+# that starts with two spaces and that key is a top-level key) and parses only that object strictly, in a
+# file whose first line is { and last is } (one cut short mid-write is not read). A
+# file written another way is parsed whole only while it is 64 KB or less. Exactly one accountUuid that
+# is a UUID, else nothing.
+# shellcheck disable=SC2016 # awk's own variables
+AF_ACCOUNT_AWK='
+function skip() { while (i <= n && index(" \t\r\n", substr(t, i, 1)) > 0) i++ }
+function str(   c, s, h) {
+  if (substr(t, i, 1) != "\"") return 0
+  s = ++i
+  while (i <= n) {
+    c = substr(t, i, 1)
+    if (c == "\"") { raw = substr(t, s, i - s); i++; kind = "s"; return 1 }
+    if (c < " ") return 0
+    if (c == "\\") {
+      c = substr(t, i + 1, 1)
+      if (c == "u") {
+        h = substr(t, i + 2, 4)
+        if (h !~ /^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$/) return 0
+        i += 6
+      } else {
+        if (index("\"\\/bfnrt", c) == 0 || c == "") return 0
+        i += 2
+      }
+    } else i++
+  }
+  return 0
+}
+function value(depth, acct,   c, rest) {
+  if (depth > 32) return 0
+  skip()
+  c = substr(t, i, 1)
+  if (c == "{") return object(depth + 1, acct)
+  if (c == "[") return array(depth + 1)
+  if (c == "\"") return str()
+  rest = substr(t, i, 40)
+  if (match(rest, /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?)/) != 1) return 0
+  kind = "l"
+  i += RLENGTH
+  return 1
+}
+function array(depth) {
+  i++
+  skip()
+  if (substr(t, i, 1) == "]") { i++; kind = "o"; return 1 }
+  while (1) {
+    if (!value(depth, 0)) return 0
+    skip()
+    if (substr(t, i, 1) == "]") { i++; kind = "o"; return 1 }
+    if (substr(t, i, 1) != ",") return 0
+    i++
+  }
+}
+# acct: this object is the oauthAccount object. In a whole file, the top-level object (depth 1) has it.
+function object(depth, acct,   key) {
+  i++
+  skip()
+  if (substr(t, i, 1) == "}") { i++; kind = "o"; return 1 }
+  while (1) {
+    skip()
+    if (!str()) return 0
+    key = raw
+    skip()
+    if (substr(t, i, 1) != ":") return 0
+    i++
+    if (!value(depth, whole && depth == 1 && key == "oauthAccount")) return 0
+    if (acct && key == "accountUuid") { seen++; found = (kind == "s") ? raw : "" }
+    skip()
+    if (substr(t, i, 1) == "}") { i++; kind = "o"; return 1 }
+    if (substr(t, i, 1) != ",") return 0
+    i++
+  }
+}
+NR == 1 { first = $0 }
+/[^ \t\r]/ { last = $0 }
+small && length(t) + length($0) > 65536 { small = 0; t = "" }
+small { t = t $0 "\n" }
+inb && /^  \},?[ \t\r]*$/ { b = b "}\n"; inb = 0; next }
+inb { b = b $0 "\n"; next }
+/^  "oauthAccount"[ \t]*:[ \t]*\{[ \t\r]*$/ { blocks++; inb = 1; b = "{\n"; next }
+BEGIN { small = 1 }
+END {
+  seen = 0
+  found = ""
+  # a file cut short or not one object (a write in progress, or not this format) is not read
+  if (blocks == 1 && !inb && first ~ /^\{[ \t\r]*$/ && last ~ /^\}[ \t\r]*$/) { t = b; whole = 0; acct0 = 1 }
+  else if (blocks == 0 && small) { whole = 1; acct0 = 0 }
+  else exit
+  n = length(t)
+  i = 1
+  skip()
+  if (substr(t, i, 1) != "{" || !object(1, acct0)) exit
+  skip()
+  if (i <= n || seen != 1) exit
+  found = tolower(found)
+  if (found !~ /^[0-9a-f]+-[0-9a-f]+-[0-9a-f]+-[0-9a-f]+-[0-9a-f]+$/) exit
+  print found
+}
+'
+
+af_valid_account() {
+  case $1 in
+    *[!0-9a-f-]*) return 1 ;;
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) return 0 ;;
+  esac
+  return 1
+}
+
+# This profile's Claude account id (see AF_ACCOUNT_AWK), lower case. Fails, printing nothing, when the
+# file is missing or unreadable, or holds no single valid one. Never logs the value.
+af_claude_account() {
+  if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+    ca_file=$(af_config_dir)/.claude.json || return 1
+  elif [ -n "${HOME:-}" ]; then
+    ca_file=$HOME/.claude.json
+  else
+    return 1
+  fi
+  [ -f "$ca_file" ] && [ -r "$ca_file" ] || return 1
+  ca_id=$(LC_ALL=C awk "$AF_ACCOUNT_AWK" "$ca_file" 2>/dev/null) || return 1
+  af_valid_account "$ca_id" || return 1
+  printf '%s' "$ca_id"
+}
+
 # Runs that over the records in CLAUDE_CONFIG_DIR, else ~/.claude, for the value in $1.
 # Only <pid>.json; the .key files beside them are never opened. We never write there.
 af_record_lines() {
