@@ -2,7 +2,7 @@
   "mcpServers": {
     "afreeway": {
       "type": "http",
-      "url": "https://app.afreeway.ai/mcp",
+      "url": "https://app.afreeway.ai/mcp/plugin",
       "headersHelper": "\"${CLAUDE_PLUGIN_ROOT}/scripts/headers\""
     }
   }

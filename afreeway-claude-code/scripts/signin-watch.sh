@@ -1,5 +1,5 @@
 #!/bin/sh
-# afreeway sign-in watch (0.4.2). Run it every 10 minutes from your scheduler (launchd, cron, Task
+# afreeway sign-in watch (0.4.2; 0.6.0: only the current URL's entry). Run it every 10 minutes from your scheduler (launchd, cron, Task
 # Scheduler: see the README, "If the sign-in is lost"); it is also safe to run by hand.
 #
 # Claude Code keeps this connector's OAuth sign-in in its own credentials store, and a login, logout or
@@ -13,6 +13,16 @@
 #      to a run old restores);
 #   3. asks Claude Code for the connector's status, and records signed-in / signed-out in the profile's
 #      state file, each change in plugin.log, and a desktop notification on a loss or a restore.
+#
+# Which entry: Claude Code keeps one sign-in per endpoint, keyed "plugin:afreeway:afreeway|<suffix>", so after the
+# 0.6.0 update (the connector moved from /mcp to /mcp/plugin) the store can hold the old URL's entry beside the new
+# one under the same name. The watch only ever uses the entry for the URL in this plugin's .mcp.json: the one whose
+# recorded URL (serverUrl) is that URL, compared as Claude Code compares endpoints (scheme and host case, the default
+# port and a trailing slash ignored). If no afreeway entry records a URL, only the key that this profile's own backup
+# for this URL names; with no such backup the watch can't tell which entry is this URL's, so it backs up and restores
+# nothing, does not read the profile as signed in, and logs that once. The backup records its URL, and a backup for any
+# other URL, or without one (0.5.0's, made for /mcp), is never restored; the next signed-in run replaces it. Another
+# URL's entry is never backed up, restored, changed or removed.
 #
 # One profile never touches another's: the backup is <state dir>/signin-backup/<profile key>.json (0600 in
 # a 0700 folder), keyed like the profile id (lib.sh af_profile_key), it records its own key, and a restore
@@ -48,6 +58,8 @@ backup=$bdir/$key.json
 state=$(af_signin_state_file) || exit 0
 (umask 077 && mkdir -p -- "${state%/*}") 2>/dev/null
 prefix=${AF_SERVER_KEY_PREFIX:-$AF_SERVER}
+url=$(af_connector_url "$here/../.mcp.json")
+[ -n "$url" ] || { af_log "signin-watch: no connector URL in the plugin's .mcp.json; nothing done"; exit 0; }
 
 # --- the store -----------------------------------------------------------------------------------------
 svc=''
@@ -89,42 +101,92 @@ store_write() {
 }
 
 # --- JSON (python3; the JSON only on stdin and stdout) --------------------------------------------------
-# "present <key>" when the afreeway entry has a token, "blank <key>" when it exists without one, "missing",
-# or "unreadable".
-entry_status() {
-  python3 -I -c '
+# Shared by the three programs below: which of the store's afreeway entries are this URL's (pick), newest first.
+PICK='
 import sys, json
-p = sys.argv[1]
+from urllib.parse import urlsplit
+def norm(u):
+    # an endpoint as Claude Code compares them: scheme and host case, the default port and a trailing slash ignored
+    if not isinstance(u, str) or not u.strip(): return None
+    try:
+        s = urlsplit(u.strip()); host = s.hostname or ""; port = s.port
+    except ValueError: return None
+    sc = s.scheme.lower()
+    if not sc or not host: return None
+    if ":" in host: host = "[" + host + "]"
+    if (sc, port) in (("https", 443), ("http", 80)): port = None
+    ui = s.netloc.rpartition("@")[0]
+    path = s.path[:-1] if s.path.endswith("/") else s.path
+    return sc + "://" + (ui + "@" if ui else "") + host.lower() + (":%d" % port if port else "") + path + ("?" + s.query if s.query else "")
+def ent(m, k):
+    return m[k] if isinstance(m.get(k), dict) else {}
+def has_token(e):
+    return bool(e.get("accessToken") or e.get("refreshToken"))
+def tied_key(bpath, url):
+    # the key that the own backup of this profile names for this URL, or None (no backup, one from 0.5.0, or one for another URL)
+    try: b = json.load(open(bpath))
+    except Exception: return None
+    if not isinstance(b, dict) or not isinstance(b.get("key"), str): return None
+    return b["key"] if norm(b.get("url")) is not None and norm(b.get("url")) == norm(url) else None
+def ambiguous(m, p, url, bpath):
+    # afreeway entries exist, none records a URL, and no backup ties a key to this URL: nothing says which entry belongs to this URL
+    ks = [k for k in m if k == p or k.startswith(p + "|")]
+    return bool(ks) and not any(isinstance(ent(m, k).get("serverUrl"), str) for k in ks) and tied_key(bpath, url) is None
+def pick(m, p, url, bpath):
+    # the entries for this URL, newest first: by the URL they record; if none records one, only the key the backup ties
+    ks = [k for k in m if k == p or k.startswith(p + "|")]
+    want = norm(url)
+    if want is None: return []
+    if any(isinstance(ent(m, k).get("serverUrl"), str) for k in ks):
+        ks = [k for k in ks if norm(ent(m, k).get("serverUrl")) == want]
+    else:
+        tied = tied_key(bpath, url)
+        ks = [k for k in ks if k == tied]
+    def t(k):
+        v = ent(m, k).get("expiresAt")
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+    return sorted(ks, key=t, reverse=True)
+def mine(m, p, url, bpath):
+    # (the entry to use, this URL entries): the newest with a token, else the newest
+    ks = pick(m, p, url, bpath)
+    live = [k for k in ks if has_token(ent(m, k))]
+    return (live or ks or [None])[0], ks
+'
+# "present <key>" when this URL's afreeway entry has a token, "blank <key>" when it exists without one, "missing",
+# "ambiguous" when afreeway entries exist but nothing ties one to this URL, or "unreadable". $1 = this profile's backup path (only read, for the key it names for this URL).
+entry_status() {
+  python3 -I -c "$PICK"'
 try: d = json.loads(sys.stdin.read() or "{}")
 except Exception: print("unreadable"); sys.exit()
-m = d.get("mcpOAuth") or {}
-hit = [k for k in m if k == p or k.startswith(p + "|")]
-if not hit: print("missing"); sys.exit()
-k = hit[0]; v = m[k] or {}
-print(("present " if (v.get("accessToken") or v.get("refreshToken")) else "blank ") + k)' "$prefix"
+m = d.get("mcpOAuth") if isinstance(d, dict) else None
+if not isinstance(m, dict): m = {}
+if ambiguous(m, sys.argv[1], sys.argv[2], sys.argv[3]): print("ambiguous"); sys.exit()
+k, _ = mine(m, sys.argv[1], sys.argv[2], sys.argv[3])
+if k is None: print("missing"); sys.exit()
+print(("present " if has_token(ent(m, k)) else "blank ") + k)' "$prefix" "$url" "$1"
 }
-# stdin = store JSON; $1 = profile key; stdout = the backup JSON, with the profile key in it.
+# stdin = store JSON; $1 = profile key; $2 = backup path; stdout = the backup JSON, with the profile key and the URL in it.
 extract_entry() {
-  python3 -I -c '
-import sys, json
-p = sys.argv[1]; d = json.loads(sys.stdin.read()); m = d.get("mcpOAuth") or {}
-k = [k for k in m if k == p or k.startswith(p + "|")][0]
-print(json.dumps({"profile": sys.argv[2], "key": k, "entry": m[k]}, sort_keys=True))' "$prefix" "$1"
+  python3 -I -c "$PICK"'
+d = json.loads(sys.stdin.read()); m = d.get("mcpOAuth") or {}
+k, _ = mine(m, sys.argv[1], sys.argv[2], sys.argv[4])
+print(json.dumps({"profile": sys.argv[3], "url": norm(sys.argv[2]), "key": k, "entry": m[k]}, sort_keys=True))' "$prefix" "$url" "$1" "$2"
 }
-# stdin = store JSON; $1 = backup path; $2 = this profile's key; stdout = the merged store JSON. Fails
-# without output when the backup is another profile's or is not what it should be.
+# stdin = store JSON; $1 = backup path; $2 = this profile's key; stdout = the merged store JSON. Exit 1 without output
+# when the backup is another profile's or is not what it should be; exit 3 when it is for another URL, or names none
+# (0.5.0): such a backup is never restored. Only this URL's entries change: the backup's, and this URL's blank ones.
 merge_backup() {
-  python3 -I -c '
-import sys, json
+  python3 -I -c "$PICK"'
 b = json.load(open(sys.argv[1]))
-if b.get("profile") != sys.argv[3] or not isinstance(b.get("entry"), dict) or not b.get("key"): sys.exit(1)
+if b.get("profile") != sys.argv[4] or not isinstance(b.get("entry"), dict) or not b.get("key"): sys.exit(1)
+if norm(b.get("url")) is None or norm(b.get("url")) != norm(sys.argv[3]): sys.exit(3)
 d = json.loads(sys.stdin.read() or "{}")
 m = d.setdefault("mcpOAuth", {})
-p = sys.argv[2]
-for k in [k for k in list(m) if k == p or k.startswith(p + "|")]:
-    if not ((m[k] or {}).get("accessToken") or (m[k] or {}).get("refreshToken")): del m[k]
+_, ks = mine(m, sys.argv[2], sys.argv[3], sys.argv[1])
+for k in ks:
+    if not has_token(ent(m, k)) and any(isinstance(ent(m, j).get("serverUrl"), str) for j in ks): del m[k]
 m[b["key"]] = b["entry"]
-print(json.dumps(d))' "$1" "$prefix" "$2"
+print(json.dumps(d))' "$1" "$prefix" "$url" "$2"
 }
 
 # --- 1 and 2: back up, or restore ------------------------------------------------------------------------
@@ -132,10 +194,10 @@ store=$(store_read)
 action=none
 st=no-store
 if [ -n "$store" ]; then
-  st=$(printf '%s' "$store" | entry_status)
+  st=$(printf '%s' "$store" | entry_status "$backup")
   case $st in
     present*)
-      new=$(printf '%s' "$store" | extract_entry "$key")
+      new=$(printf '%s' "$store" | extract_entry "$key" "$backup")
       if [ -n "$new" ] && [ "$new" != "$(cat "$backup" 2>/dev/null)" ]; then
         tmp=$backup.tmp.$$
         if (umask 077 && printf '%s\n' "$new" >"$tmp") 2>/dev/null && mv -f -- "$tmp" "$backup" 2>/dev/null; then
@@ -149,7 +211,10 @@ if [ -n "$store" ]; then
     blank* | missing)
       if [ -s "$backup" ] && [ ! -L "$backup" ]; then
         merged=$(printf '%s' "$store" | merge_backup "$backup" "$key")
-        if [ -n "$merged" ] && printf '%s' "$merged" | store_write; then
+        mrc=$?
+        if [ "$mrc" = 3 ]; then
+          : # the backup is for another URL (or 0.5.0's, for /mcp): never restored; the next signed-in run replaces it
+        elif [ "$mrc" = 0 ] && [ -n "$merged" ] && printf '%s' "$merged" | store_write; then
           action=restored
           af_log "signin-watch: afreeway entry restored into Claude Code's store from this profile's backup (the store had: ${st%% *})"
           notify "AgentFreeway sign-in restored" "The afreeway sign-in was put back from the backup. Open sessions: run /mcp and reconnect afreeway."
@@ -159,12 +224,19 @@ if [ -n "$store" ]; then
         fi
       fi ;;
     unreadable) af_log "signin-watch: Claude Code's credentials store is not JSON this script understands; nothing done" ;;
+    ambiguous)
+      # once, until it changes: the marker is this profile's, beside its state file
+      if [ ! -e "$state.ambiguous" ]; then
+        af_log "signin-watch: can't tell which afreeway sign-in entry is this plugin's URL (the entries record no URL and no backup names one); nothing backed up or restored"
+        : >"$state.ambiguous" 2>/dev/null
+      fi ;;
   esac
+  [ "$st" = ambiguous ] || rm -f -- "$state.ambiguous" 2>/dev/null
 fi
 
 # --- 3: status -------------------------------------------------------------------------------------------
 if [ -n "${AF_STORE_FILE:-}" ]; then
-  case $(store_read | entry_status) in present*) cur=signed-in ;; *) cur=signed-out ;; esac
+  case $(store_read | entry_status "$backup") in present*) cur=signed-in ;; ambiguous) cur=unknown ;; *) cur=signed-out ;; esac
 else
   cur=$(af_signin_check)
 fi

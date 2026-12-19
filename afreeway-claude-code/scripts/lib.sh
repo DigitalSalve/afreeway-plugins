@@ -509,6 +509,18 @@ af_json_escape() {
 # The plugin's connector, as Claude Code names it.
 AF_SERVER=plugin:afreeway:afreeway
 
+# The connector's URL in the plugin's .mcp.json ($1), or nothing. Since 0.6.0 it is https://app.afreeway.ai/mcp/plugin:
+# its own path, because Claude Code keeps only one of two servers at the same URL, and a claude.ai connector to
+# afreeway uses /mcp.
+af_connector_url() {
+  sed -n 's|.*"url"[[:space:]]*:[[:space:]]*"\(https*://[^"]*\)".*|\1|p' "$1" 2>/dev/null | head -n 1
+}
+
+# The origin (scheme, host and port) of a connector URL under /mcp ($1: /mcp, /mcp/plugin, /mcp/..., /mcp?...), or nothing.
+af_connector_origin() {
+  printf '%s\n' "$1" | sed -n 's|^\(https*://[^/?#]*\)/mcp\([/?].*\)\{0,1\}$|\1|p' | head -n 1
+}
+
 # The file that records whether this profile is signed in: <state dir>/signin/<profile key>.state.
 # One per profile (config folder), so a signed-out profile never reads as another's. Fails when
 # there is no state folder or key.

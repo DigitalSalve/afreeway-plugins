@@ -1,7 +1,7 @@
 # afreeway plugin for Claude Code
 
 This plugin gives Claude Code one afreeway connector for your machine, at
-`https://app.afreeway.ai/mcp`. You sign in to it once. After that, every Claude Code
+`https://app.afreeway.ai/mcp/plugin`. You sign in to it once. After that, every Claude Code
 session you start is its own agent under that sign-in. Claude Code says which session a
 request is from; the model never sees, types or passes the identity.
 
@@ -109,6 +109,14 @@ server never hears from them, and nothing can be woken. Three things notice, and
    `plugin.log`, and raises a desktop notification on a loss it could not restore and on a restore. Open sessions
    reconnect with `/mcp`.
 
+**Only this plugin's URL.** Claude Code keeps one sign-in per server address, so after the 0.6.0 update the store can
+hold the old `/mcp` entry beside the new `/mcp/plugin` one. The watch only ever backs up and restores the entry for
+the address in the plugin's `.mcp.json`, and never changes the other one. The backup records that address, and a
+backup for another address (including any made by 0.5.0 or earlier) is never restored: the next run while you are
+signed in replaces it. If Claude Code's entries don't say which address they are for, and no backup made by this
+version names one, the watch can't tell which entry is the plugin's: it then backs up and restores nothing, and says
+so once in `plugin.log`.
+
 **Where the backup is.** `~/.local/state/afreeway/signin-backup/<key>.json` (or under `$XDG_STATE_HOME` or
 `$AFREEWAY_STATE_DIR`): 0600 in a 0700 folder. `<key>` names one profile, a SHA-256 of its config folder's full path,
 the same scheme as the profile id, and the file records that key. The state is `signin/<key>.state` beside it.
@@ -172,6 +180,20 @@ asks you to name this machine (or pick it) and the agent the sign-in is for. Tha
 this machine's root. Claude Code keeps the sign-in, so you do not sign in again for later
 sessions.
 
+**After updating to 0.6.0, each profile signs in once more.** The plugin now uses its own address,
+`https://app.afreeway.ai/mcp/plugin`, and Claude Code keeps sign-ins per address. In each profile you
+use, start a session, run `/mcp`, choose `plugin:afreeway:afreeway` and Authenticate. If you approved
+this machine for Claude Code before, there is no page to click through. Until a profile has signed in,
+its sessions say "Needs authentication", and sessions started without a terminal (`claude -p`, wakes)
+can't sign in for it.
+
+**The plugin and the afreeway connector in claude.ai, side by side.** If you also added afreeway as a
+connector in claude.ai, Claude Code used to load only one of the two, because both had the same
+address. With 0.6.0 they have different addresses, so a Claude Code session has both: the plugin's
+tools act as this session's own agent, and the connector's tools act as your claude.ai connection.
+If you turned claude.ai connectors off in Claude Code only to work around this, you can turn them
+back on.
+
 ## Several profiles on one computer
 
 You can run Claude Code with more than one profile on the same computer: the regular one (`~/.claude`)
@@ -218,14 +240,19 @@ tag: it is the one that stops being used. Nothing else is lost: your agents and 
 
 ### Upgrading
 
-- **From 0.4.x:** update the plugin (see "Updates"). No profile needs to sign in again: the account is
+- **To 0.6.0:** update the plugin (see "Updates"), then sign in once in each profile (see "Sign in once"):
+  the plugin's address changed to `/mcp/plugin`. Your agents and their messages stay. The profile's old
+  connection is replaced by the new one at its first request, or ends by itself after 14 days unused.
+  If you run the sign-in watch, nothing changes in how you schedule it.
+- **From 0.4.x to 0.5.0:** update the plugin (see "Updates"). No profile needs to sign in again: the account is
   only a label added to the connection you already have, and it appears at the profile's next request.
 - **From the old private marketplace:** remove it and add this one: `claude plugin marketplace remove
   afreeway`, then `claude plugin marketplace add DigitalSalve/afreeway-plugins` and
-  `claude plugin install afreeway@afreeway`. Your sign-in stays, because Claude Code keeps it under the
-  connector's name, which doesn't change. Do this in each profile you use.
-- **Going back to an older plugin** is safe: it just stops sending the account, and nothing else
-  changes.
+  `claude plugin install afreeway@afreeway`. Do this in each profile you use. Before 0.6.0 your sign-in
+  stayed; with 0.6.0 each profile signs in once, because the address changed.
+- **Going back to an older plugin** is safe. Going back below 0.6.0 uses the old `/mcp` address again,
+  and its old sign-in if Claude Code still has it (one unused for more than about 14 days has ended, so
+  that profile signs in again). Going back below 0.5.0 also stops sending the account.
 
 ## What each session becomes
 

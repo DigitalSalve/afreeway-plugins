@@ -3,6 +3,26 @@
 Versions of the `afreeway` plugin. Releases from 0.3.1 on are tags `afreeway--v<version>` in this
 repository (Claude Code's own `{name}--v{version}` form). Earlier versions were not published here.
 
+## 0.6.0 (2026-12-18)
+
+- **The plugin has its own address: `https://app.afreeway.ai/mcp/plugin`.** Claude Code treats two servers at
+  the same address as one and keeps only one of them. If you also added afreeway as a connector in claude.ai,
+  both were at `/mcp`, so Claude Code dropped either the plugin (in `claude -p`, the Agent SDK and VS Code) or
+  the claude.ai connector (in an interactive session). Now both load. The server, your agents, their messages
+  and what the plugin sends are the same.
+- **Each profile signs in once after updating.** Claude Code keeps sign-ins per address, so the new address has
+  none yet. In each profile: `/mcp`, `plugin:afreeway:afreeway`, Authenticate. A machine you approved for Claude
+  Code before skips the page. Until a profile signs in, its sessions say "Needs authentication" and can't be
+  woken. The old connection is replaced at the first request, or ends by itself after 14 days unused.
+- **The wake listener** takes the server from the connector address's origin, whatever its path, so it keeps
+  listening at `https://app.afreeway.ai/wake`.
+- **The sign-in watch** only uses the sign-in entry for the plugin's current address. It never backs up or
+  restores the old `/mcp` entry, and a backup made by an earlier version is not restored: the next run while
+  you are signed in replaces it. Backups now record the address they are for. If Claude Code's entries don't say
+  which address they are for and no backup names one, the watch backs up nothing and says so once in the log.
+- Needs the afreeway server with the `/mcp/plugin` address, which is live before this version is published.
+  Going back to 0.5.0 uses `/mcp` again.
+
 ## 0.5.0 (2026-12-17)
 
 - **Shows which Claude account each connection is.** The plugin now also sends

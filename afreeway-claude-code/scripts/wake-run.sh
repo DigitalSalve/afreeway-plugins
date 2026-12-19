@@ -101,8 +101,9 @@ if ! proof=$(af_wake_proof "$rec_proc" "$rec_started" "$socket"); then
   exit 0
 fi
 
-# The server is the connector's own URL, with /wake for /mcp: one place to change it.
-url=$(sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\(https*:[^"]*\)\/mcp".*/\1/p' "$here/../.mcp.json" 2>/dev/null | head -n 1)
+# The server is the connector's own URL's origin, with /wake: any URL under /mcp (0.6.0: /mcp/plugin). One place to
+# change it: the plugin's .mcp.json.
+url=$(af_connector_origin "$(af_connector_url "$here/../.mcp.json")")
 case $url in
   '' | *[!A-Za-z0-9:/._-]*)
     af_log "wake: not listening: no connector URL in the plugin's .mcp.json"

@@ -1,6 +1,6 @@
 {
   "name": "afreeway",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One afreeway connector for this machine: each Claude Code session is its own agent under it, identified by the client, never by the model.",
   "author": { "name": "afreeway" },
   "homepage": "https://afreeway.ai",
