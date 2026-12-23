@@ -1,0 +1,95 @@
+{
+  "$comment": "The one source of the afreeway.ai colour and shape tokens. Light mode is for the console and the sign-in pages only; the site stays dark.",
+  "console": {
+    "dark": {
+      "color-scheme": "dark",
+      "--af-bg": "#0b0d10",
+      "--af-surface": "#13161b",
+      "--af-raised": "#1b1f26",
+      "--af-text": "#edeff2",
+      "--af-muted": "#9aa3ae",
+      "--af-line": "rgba(237, 239, 242, 0.1)",
+      "--af-accent": "#f5c842",
+      "--af-accent-hover": "#ffd966",
+      "--af-accent-text": "#0b0d10",
+      "--af-link": "#f5c842",
+      "--af-mark": "#f5c842",
+      "--af-live": "#3ddc84",
+      "--af-warn": "#f5c842",
+      "--af-danger": "#ff6b6b",
+      "--af-font": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+      "--af-mono": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      "--af-radius": "8px",
+      "--af-radius-lg": "10px",
+      "--af-space": "8px",
+      "--af-measure": "60rem",
+      "--af-shadow-lift": "0 18px 40px -22px rgba(0, 0, 0, 0.65)"
+    },
+    "light": {
+      "color-scheme": "light",
+      "--af-bg": "#f7f8fa",
+      "--af-surface": "#ffffff",
+      "--af-raised": "#edeff2",
+      "--af-text": "#0b0d10",
+      "--af-muted": "#5b616b",
+      "--af-line": "rgba(11, 13, 16, 0.12)",
+      "--af-accent": "#b8860b",
+      "--af-accent-hover": "#a3780a",
+      "--af-accent-text": "#0b0d10",
+      "--af-link": "#8a6508",
+      "--af-mark": "#0b0d10",
+      "--af-live": "#1f9d55",
+      "--af-warn": "#8a6508",
+      "--af-danger": "#b42318"
+    }
+  },
+  "notes": {
+    "--af-bg": "ground: the page. Light: near-white, not the literal #edeff2, so lane paint keeps 3:1 on it",
+    "--af-surface": "fieldsets, cards, table headers",
+    "--af-raised": "inputs, code, textarea, hover rows. Light: #edeff2, the dark scheme's text",
+    "--af-muted": "secondary text, never below 13px. 7.6:1 dark, 5.9:1 light",
+    "--af-accent": "lane paint: primary button, focus ring, underlines. Dark text on it. Light #b8860b: 3.06:1 on ground, for fills and rings, never text",
+    "--af-link": "link text. Light 5.0:1; never --af-accent as text in the light scheme",
+    "--af-mark": "fill of an inline symbol: lane paint on dark, ink on light (no lane paint on white)",
+    "--af-live": "presence only: online, delivered, reachable. Never a button",
+    "--af-warn": "warnings: text and the .warn rule. Light: the link value, so it passes as text",
+    "--af-danger": "destructive actions and failures, always with text. Darker than live in both schemes"
+  },
+  "fleet": {
+    "$comment": "Data colours (console v1, approved 2026-11-17): one hue per platform, a label colour and never the meaning; the Fleet states. Not interface colours.",
+    "dark": {
+      "--p-claude": "#e07a5f",
+      "--p-codex": "#5b8def",
+      "--p-chatgpt": "#3fb5c9",
+      "--p-grok": "#a78bfa",
+      "--p-ollama": "#e879a0",
+      "--p-unknown": "#7a8290",
+      "--st-working": "#3ddc84",
+      "--st-idle": "#ffffff",
+      "--st-idle-edge": "#3ddc84",
+      "--st-offline": "#38bdf8",
+      "--st-never": "#d946ef"
+    },
+    "light": {
+      "--p-claude": "#c9603f",
+      "--p-codex": "#3b6fd6",
+      "--p-chatgpt": "#1f93a8",
+      "--p-grok": "#7c5ce6",
+      "--p-ollama": "#c9507e",
+      "--p-unknown": "#6b7280",
+      "--st-working": "#16a34a",
+      "--st-idle": "#ffffff",
+      "--st-idle-edge": "#16a34a",
+      "--st-offline": "#0284c7",
+      "--st-never": "#c026d3"
+    }
+  },
+  "site": {
+    "$comment": "Site theme colours (dark) and the light aliases, by the site's names.",
+    "dark": {
+      "bg": "--af-bg", "surface": "--af-surface", "raised": "--af-raised", "text": "--af-text", "muted": "--af-muted",
+      "accent": "--af-accent", "accentText": "--af-accent-text", "signal": "--af-live", "highlight": "--af-accent", "line": "--af-line"
+    },
+    "fixed": { "paper": "#ffffff", "ink": "#0b0d10" }
+  }
+}

@@ -1,0 +1,50 @@
+/* afreeway.ai brand layer, loaded after the site's base stylesheet on every page.
+   Display text is mixed case, tracked tight, one family. */
+
+/* Display text: mixed case, tight. Every selector the base stylesheet sets in the display face. */
+html :is(.hello h1, .hello-roles, .motto blockquote p, .identity-name, .spotlight-title, .read-card h3, .side-link,
+.page-intro h1, .post-head h1, .banner h1, .ventures .venture-name, .press-copy h1, .press-sub,
+.press-section h2, .appearances h2, .get-in-touch h2, .get-in-touch .wrap > a, .center-title,
+.event-rows strong, .caps-link, .section > .wrap > h2:first-child, .appearance-grid h3, .release-copy h2,
+.post-card-title, .post-card-meta strong, .side-sub a, .contact-ways h1, .contact-ways h2) {
+  text-transform: none;
+  letter-spacing: -0.03em;
+}
+h1, h2, h3 { letter-spacing: -0.03em; }
+h1 { font-size: clamp(40px, 6vw, 80px); }
+
+/* Section labels and chips are mono, as in the console. */
+.label, .hero-strip, .kind-tag, .banner-kicker, .story-kind, .checklist th, .case-facts dt,
+.side-block h2, .paper-abstract h2, .post-card-tags, .identity-card.soon .identity-pages {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+/* The marker label keeps lane paint behind dark text, in a small rounded chip. */
+.mark, .venture-role { border-radius: 4px; padding: 4px 8px 3px; font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 14px; }
+
+/* Lines before boxes. */
+.callout { border-left-width: 1px; border-left-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* Lane pulse: a dash travelling along an SVG connector while something moves. Use on a <path> drawn over a dim base path. */
+.lane-pulse { stroke-dasharray: 10 16; }
+@media (prefers-reduced-motion: no-preference) {
+  .lane-pulse { animation: lane-pulse 1.2s linear infinite; }
+  .lane-pulse.slow { animation-duration: 1.8s; }
+}
+@keyframes lane-pulse { to { stroke-dashoffset: -26; } }
+
+/* Live dot: presence only. */
+.live-dot, .hub-stats .live { background: var(--signal); }
+
+/* Green means a live agent and nothing else: decorative uses of --signal are lane paint or muted. */
+.console-lines .prompt { color: var(--accent); }
+.explore-num { color: var(--text); letter-spacing: 0.1em; }
+.pulse i + i { background: var(--accent); }
+
+/* Labels are mono at 12.5px, tracked 0.1em, and in the text colour: muted is never below 13px. */
+.label, .hero-strip, .checklist th { letter-spacing: 0.1em; color: var(--text); }
+
+/* The phone menu sits over the page: give it the ground so the page never shows through. */
+html .mobile-menu { background: var(--bg); }
